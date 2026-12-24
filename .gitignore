@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+backend/.venv/
+backend/backend.log
+
+# Node / build output
+node_modules/
+frontend/dist/
+frontend/.cloudflare/
+frontend/frontend.log
+frontend/public/wasm/
+*.tsbuildinfo
+
+# Local junk
+$null
+.DS_Store
+Thumbs.db
