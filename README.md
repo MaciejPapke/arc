@@ -2,7 +2,12 @@
 
 **Browser-based parametric architecture studio** — the LLM talks, deterministic code owns every coordinate, IFC4 gets the model out, and one Three.js scene cuts it back into a floor plan.
 
-[**Live demo**](https://arc.maciejpapke.workers.dev) · [Round-trip tests](backend/tests/test_ifc.py) · [Sample attributions](docs/SAMPLES.md)
+> **Status (2026-12-25): in the chamber until the the former employer exit.** Repo is private and the
+> Worker is deleted; nothing here is public. Re-launch steps: scrub `AGENTS.md` and
+> `Arc_PRD.md` of any employer/competitor names, make the repo public, run
+> `npm run deploy` in `frontend/`.
+
+[Round-trip tests](backend/tests/test_ifc.py) · [Sample attributions](docs/SAMPLES.md)
 
 ![Arc box house — plan section at z = 1.20 m](docs/assets/plan.png)
 
