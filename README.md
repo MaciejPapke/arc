@@ -38,6 +38,11 @@ exchange format derived from it — never the internal model.
   plane at height `z` cuts the model in 3D; section lines come from
   triangle–plane intersection, and the Plan view is an orthographic top-down
   camera showing that section as a drawing. Drag the slider to move the cut.
+- **Section masking (caps):** clipped solids are not left hollow. The GPU
+  stencil buffer masks each cut boundary (back faces +1, front faces −1, cap
+  plane drawn where stencil ≠ 0) per material class, so walls read as dark
+  poche, windows/door leaves keep their class colour, and the CPU section lines
+  draw the crisp boundary on top. No contour stitching needed for the fill.
 - **Public URL:** static Cloudflare Worker (`arc.maciejpapke.workers.dev`) built
   from `frontend/dist`; the viewer only needs static assets + WASM.
 
@@ -45,9 +50,9 @@ exchange format derived from it — never the internal model.
 
 ![Arc box house — clip plane sweep from 3D to plan](docs/assets/demo.gif)
 
-| 3D view with clip plane at 1.20 m | Public IFC: KIT FZK-Haus |
+| 3D view with clip plane at 1.20 m | Public IFC: KIT FZK-Haus plan (section caps) |
 |---|---|
-| ![Arc box house clipped in 3D](docs/assets/clip-3d.png) | ![FZK-Haus rendered and clipped in Arc](docs/assets/fzk-haus.png) |
+| ![Arc box house clipped in 3D](docs/assets/clip-3d.png) | ![FZK-Haus plan section in Arc](docs/assets/fzk-haus.png) |
 
 ## Try it
 
@@ -80,8 +85,9 @@ backend/arc/
 
 frontend/src/
   App.tsx       model tabs, upload, view switch, clip controls, stats
-  IfcViewer.tsx web-ifc meshes -> Three.js scene, clip plane, 3D + plan camera
-  section.ts    triangle-plane intersection -> plan section lines
+  IfcViewer.tsx web-ifc meshes -> Three.js scene, clip plane, stencil caps,
+                3D + plan camera
+  section.ts    triangle-plane intersection -> plan section boundary lines
 ```
 
 The layering is **schema → pure engine → adapters (IFC, API) → UI**. IFC is

@@ -54,6 +54,19 @@ interface IfcViewerProps {
   onError: (message: string) => void
 }
 
+type CapClass = 'wall' | 'slab' | 'roof' | 'door' | 'window' | 'other'
+
+interface CapGroup {
+  color: number
+  /** Render order of the stencil front/back passes; the cap plane follows at +1. */
+  order: number
+  stencilRoot: THREE.Group
+  backMat: THREE.MeshBasicMaterial
+  frontMat: THREE.MeshBasicMaterial
+  capMat: THREE.MeshBasicMaterial
+  capMesh: THREE.Mesh | null
+}
+
 interface Runtime {
   renderer: THREE.WebGLRenderer
   scene: THREE.Scene
@@ -65,6 +78,10 @@ interface Runtime {
   grid: THREE.GridHelper | null
   sectionLines: THREE.LineSegments | null
   sectionMeshes: SectionMesh[]
+  capRoot: THREE.Group
+  capPlaneRoot: THREE.Group
+  capGroups: Map<string, CapGroup>
+  capPlaneGeometry: THREE.PlaneGeometry | null
   bounds: Bounds | null
   diag: number
   eps: number
@@ -98,6 +115,37 @@ const CLASS_COLORS = new Map<number, number>([
 
 // Slabs with PredefinedType ROOF (Arc's roof mapping) get the roof colour.
 const ROOF_MATERIAL_KEY = -2
+
+// Cap ("poche") colours for the clipped cross-section. Flat colours, one
+// stencil group per class, so the cut reads like a drawing in plan.
+const CAP_COLORS: Record<CapClass, number> = {
+  wall: 0x475569,
+  slab: 0x7f93a8,
+  roof: 0x475569,
+  door: 0xa96c38,
+  window: 0x7cc4e8,
+  other: 0x94a3b8,
+}
+
+function capClassFor(line: {
+  type: number
+  PredefinedType?: { value?: string }
+}): CapClass {
+  if (
+    line.type === IFCWALL ||
+    line.type === IFCWALLSTANDARDCASE ||
+    line.type === IFCWALLELEMENTEDCASE
+  ) {
+    return 'wall'
+  }
+  if (line.type === IFCSLAB || line.type === IFCSLABSTANDARDCASE) {
+    return line.PredefinedType?.value === 'ROOF' ? 'roof' : 'slab'
+  }
+  if (line.type === IFCROOF) return 'roof'
+  if (line.type === IFCDOOR || line.type === IFCDOORSTANDARDCASE) return 'door'
+  if (line.type === IFCWINDOW || line.type === IFCWINDOWSTANDARDCASE) return 'window'
+  return 'other'
+}
 
 const SKIP_TYPES = new Set<number>([
   IFCOPENINGELEMENT,
@@ -141,6 +189,98 @@ function materialFor(rt: Runtime, key: number): THREE.MeshStandardMaterial {
   return material
 }
 
+function createCapGroup(rt: Runtime, capClass: CapClass, order: number): CapGroup {
+  const stencilBase = {
+    depthWrite: false,
+    depthTest: false,
+    colorWrite: false,
+    stencilWrite: true,
+    stencilFunc: THREE.AlwaysStencilFunc,
+    stencilRef: 0,
+  }
+  const backMat = new THREE.MeshBasicMaterial({
+    ...stencilBase,
+    side: THREE.BackSide,
+    stencilFail: THREE.IncrementWrapStencilOp,
+    stencilZFail: THREE.IncrementWrapStencilOp,
+    stencilZPass: THREE.IncrementWrapStencilOp,
+  })
+  const frontMat = new THREE.MeshBasicMaterial({
+    ...stencilBase,
+    side: THREE.FrontSide,
+    stencilFail: THREE.DecrementWrapStencilOp,
+    stencilZFail: THREE.DecrementWrapStencilOp,
+    stencilZPass: THREE.DecrementWrapStencilOp,
+  })
+  // Renders where the stencil is non-zero (= inside a cut solid), then writes
+  // stencil 0 back so this group never contaminates the next material group.
+  const capMat = new THREE.MeshBasicMaterial({
+    color: CAP_COLORS[capClass],
+    side: THREE.DoubleSide,
+    stencilWrite: true,
+    stencilRef: 0,
+    stencilFunc: THREE.NotEqualStencilFunc,
+    stencilFail: THREE.ReplaceStencilOp,
+    stencilZFail: THREE.ReplaceStencilOp,
+    stencilZPass: THREE.ReplaceStencilOp,
+  })
+  const stencilRoot = new THREE.Group()
+  rt.capRoot.add(stencilRoot)
+  return {
+    color: CAP_COLORS[capClass],
+    order,
+    stencilRoot,
+    backMat,
+    frontMat,
+    capMat,
+    capMesh: null,
+  }
+}
+
+/** Add the two stencil passes (back faces +1, front faces -1) for a solid. */
+function addCapSolid(
+  rt: Runtime,
+  geometry: THREE.BufferGeometry,
+  matrix: THREE.Matrix4,
+  line: { type: number; PredefinedType?: { value?: string } },
+): void {
+  const capClass = capClassFor(line)
+  let group = rt.capGroups.get(capClass)
+  if (!group) {
+    group = createCapGroup(rt, capClass, 1 + rt.capGroups.size * 2)
+    rt.capGroups.set(capClass, group)
+  }
+  for (const material of [group.backMat, group.frontMat]) {
+    const stencilMesh = new THREE.Mesh(geometry, material)
+    stencilMesh.matrixAutoUpdate = false
+    stencilMesh.matrix.copy(matrix)
+    stencilMesh.matrixWorldNeedsUpdate = true
+    stencilMesh.renderOrder = group.order
+    group.stencilRoot.add(stencilMesh)
+  }
+}
+
+/** Create the cap plane meshes once bounds (and the plane size) are known. */
+function createCapPlanes(rt: Runtime, bounds: Bounds): void {
+  if (rt.capPlaneGeometry) {
+    rt.capPlaneGeometry.dispose()
+    rt.capPlaneGeometry = null
+  }
+  const width = Math.max(bounds.max[0] - bounds.min[0], 0.1) * 1.4 + 2
+  const height = Math.max(bounds.max[1] - bounds.min[1], 0.1) * 1.4 + 2
+  const planeGeometry = new THREE.PlaneGeometry(width, height)
+  rt.capPlaneGeometry = planeGeometry
+  const cx = (bounds.min[0] + bounds.max[0]) / 2
+  const cy = (bounds.min[1] + bounds.max[1]) / 2
+  for (const group of rt.capGroups.values()) {
+    const capMesh = new THREE.Mesh(planeGeometry, group.capMat)
+    capMesh.renderOrder = group.order + 1
+    capMesh.position.set(cx, cy, bounds.max[2])
+    group.capMesh = capMesh
+    rt.capPlaneRoot.add(capMesh)
+  }
+}
+
 function clearModel(rt: Runtime): void {
   if (rt.sectionLines) {
     rt.modelGroup.remove(rt.sectionLines)
@@ -148,6 +288,19 @@ function clearModel(rt: Runtime): void {
     ;(rt.sectionLines.material as THREE.Material).dispose()
     rt.sectionLines = null
   }
+  for (const group of rt.capGroups.values()) {
+    rt.capRoot.remove(group.stencilRoot)
+    if (group.capMesh) rt.capPlaneRoot.remove(group.capMesh)
+    group.backMat.dispose()
+    group.frontMat.dispose()
+    group.capMat.dispose()
+    group.stencilRoot.clear()
+  }
+  rt.capGroups.clear()
+  rt.capRoot.clear()
+  rt.capPlaneRoot.clear()
+  rt.capPlaneGeometry?.dispose()
+  rt.capPlaneGeometry = null
   for (const child of [...rt.modelGroup.children]) {
     rt.modelGroup.remove(child)
     if (child instanceof THREE.Mesh) {
@@ -259,8 +412,10 @@ function updateSectionLines(rt: Runtime, cut: number): void {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   const material = new THREE.LineBasicMaterial({ color: 0x0f172a })
   const lines = new THREE.LineSegments(geometry, material)
-  // Keep lines on the kept side of the clip plane (web-ifc local Y = IFC Z).
-  lines.position.y = -rt.eps
+  // Keep lines on the kept side of the clip plane (web-ifc local Y = IFC Z)
+  // and just above the cap planes so they draw over the filled section.
+  lines.position.y = -rt.eps * 0.4
+  lines.renderOrder = 1000
   rt.modelGroup.add(lines)
   rt.sectionLines = lines
 }
@@ -317,7 +472,9 @@ export default function IfcViewer({
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       preserveDrawingBuffer: true,
+      stencil: true,
     })
+    renderer.autoClearStencil = true
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setSize(container.clientWidth || 1, container.clientHeight || 1)
     renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -348,6 +505,16 @@ export default function IfcViewer({
     modelGroup.rotation.x = Math.PI / 2
     scene.add(modelGroup)
 
+    // Stencil passes share the modelGroup's local frame, so give them their own
+    // identically-rotated root. Cap planes live in world space (Z-up).
+    const capRoot = new THREE.Group()
+    capRoot.rotation.x = Math.PI / 2
+    capRoot.visible = false
+    scene.add(capRoot)
+    const capPlaneRoot = new THREE.Group()
+    capPlaneRoot.visible = false
+    scene.add(capPlaneRoot)
+
     const defaultMaterial = new THREE.MeshStandardMaterial({
       color: OTHER_COLOR,
       roughness: 0.85,
@@ -366,6 +533,10 @@ export default function IfcViewer({
       grid: null,
       sectionLines: null,
       sectionMeshes: [],
+      capRoot,
+      capPlaneRoot,
+      capGroups: new Map(),
+      capPlaneGeometry: null,
       bounds: null,
       diag: 10,
       eps: 0.001,
@@ -395,8 +566,16 @@ export default function IfcViewer({
     renderer.setAnimationLoop(() => {
       const view = viewRef.current
       const activeClip = view === 'plan' || clipEnabledRef.current
-      clipPlane.constant = sectionHeightRef.current
+      const cut = sectionHeightRef.current
+      clipPlane.constant = cut
       renderer.clippingPlanes = activeClip ? [clipPlane] : []
+      rt.capRoot.visible = activeClip
+      rt.capPlaneRoot.visible = activeClip
+      if (activeClip) {
+        for (const group of rt.capGroups.values()) {
+          if (group.capMesh) group.capMesh.position.z = cut - rt.eps * 1.5
+        }
+      }
       if (rt.sectionLines) {
         rt.sectionLines.visible = activeClip
         const mat = rt.sectionLines.material as THREE.LineBasicMaterial
@@ -524,6 +703,7 @@ export default function IfcViewer({
               object.matrix.copy(matrix)
               object.matrixWorldNeedsUpdate = true
               rt.modelGroup.add(object)
+              addCapSolid(rt, geometry, matrix, line)
 
               const e = matrix.elements
               const vertexCount = vertexData.length / 6
@@ -566,6 +746,7 @@ export default function IfcViewer({
           rt.diag =
             Math.hypot(bmax[0] - bmin[0], bmax[1] - bmin[1], bmax[2] - bmin[2]) || 1
           rt.eps = Math.max(0.0005, rt.diag * 0.00025)
+          createCapPlanes(rt, bounds)
           updateGrid(rt, bounds)
           setBoundsState(bounds)
           const height = Math.max(bmax[2] - bmin[2], 0.1)
@@ -593,6 +774,7 @@ export default function IfcViewer({
         }
       } catch (err) {
         if (!cancelled) {
+          clearModel(rt)
           onErrorRef.current(err instanceof Error ? err.message : String(err))
         }
       }
