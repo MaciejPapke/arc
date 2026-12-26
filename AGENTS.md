@@ -4,14 +4,17 @@ Source of truth: `Arc_PRD.md`. Start at Phase A (§0, §9).
 
 ## Hard rules
 
-- **Never read anything about `the former employer` / `the former employer API` / the the former employer repos while
-  working on Arc.** Clean-room project: own PRD, own schema, own engine. the former employer
-  conventions (internal conventions) are out of scope and must not leak in.
+- **Never read anything from the former employer's repositories while working on
+  Arc.** Clean-room project: own PRD, own schema, own engine. Former-employer
+  conventions are out of scope and must not leak in.
 - **Favor the most currently-used, learnable mainstream stack** ("learn it as we
   go") over minimal/niche — but only where it makes sense for a browser-based
-  parametric CAD studio. See PREFERENCES.md ARC-1/ARC-2.
-- Git is intentionally **not initialized yet** (explicit 2026-09-19 decision);
-  do not `git init` unless asked.
+  parametric CAD studio. See `~/.claude/PREFERENCES.md` ARC-1/ARC-2.
+- **Repo status (2026-12-25):** git is initialized on `main` with origin
+  `https://github.com/MaciejPapke/arc` — **private**, chambered until the
+  employment exit. The Worker `arc.maciejpapke.workers.dev` is deleted (404). Do not make
+  the repo public, push to a public remote or deploy without asking; relaunch
+  steps are in `README.md`.
 
 ## Testing
 

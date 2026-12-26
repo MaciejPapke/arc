@@ -2,10 +2,9 @@
 
 **Browser-based parametric architecture studio** — the LLM talks, deterministic code owns every coordinate, IFC4 gets the model out, and one Three.js scene cuts it back into a floor plan.
 
-> **Status (2026-12-25): in the chamber until the the former employer exit.** Repo is private and the
-> Worker is deleted; nothing here is public. Re-launch steps: scrub `AGENTS.md` and
-> `Arc_PRD.md` of any employer/competitor names, make the repo public, run
-> `npm run deploy` in `frontend/`.
+> **Status (2026-12-26): in the chamber until the employment exit.** Repo is private and
+> the Worker is deleted (`arc.maciejpapke.workers.dev` returns 404); nothing here is
+> public. Re-launch steps: make the repo public and run `npm run deploy` in `frontend/`.
 
 [Round-trip tests](backend/tests/test_ifc.py) · [Sample attributions](docs/SAMPLES.md)
 
@@ -48,8 +47,9 @@ exchange format derived from it — never the internal model.
   plane drawn where stencil ≠ 0) per material class, so walls read as dark
   poche, windows/door leaves keep their class colour, and the CPU section lines
   draw the crisp boundary on top. No contour stitching needed for the fill.
-- **Public URL:** static Cloudflare Worker (`arc.maciejpapke.workers.dev`) built
-  from `frontend/dist`; the viewer only needs static assets + WASM.
+- **Static deployment:** Cloudflare Worker built from `frontend/dist`; the viewer
+  only needs static assets + WASM. The Worker is deleted while chambered (see
+  status above); re-launch with `npm run deploy`.
 
 ### Demo
 
@@ -61,7 +61,13 @@ exchange format derived from it — never the internal model.
 
 ## Try it
 
-Open [arc.maciejpapke.workers.dev](https://arc.maciejpapke.workers.dev).
+The hosted Worker is offline while chambered. Run the static viewer locally:
+
+```powershell
+cd frontend
+npm install
+npm run dev          # http://localhost:5173
+```
 
 - Switch models with the tabs: **Arc box house** (written by Arc's backend),
   **IfcOpenHouse** (IFC4), **FZK-Haus** (IFC4), **Duplex apartment** (IFC2X3).
@@ -71,11 +77,11 @@ Open [arc.maciejpapke.workers.dev](https://arc.maciejpapke.workers.dev).
 - **Download Arc IFC** serves the backend-generated
   `samples/arc-box-house.ifc`.
 
-Shareable deep links:
-[3D clip](https://arc.maciejpapke.workers.dev/?model=arc&view=3d&cut=1.20) ·
-[Plan](https://arc.maciejpapke.workers.dev/?model=arc&view=plan&cut=1.20) ·
-[FZK-Haus](https://arc.maciejpapke.workers.dev/?model=fzk&view=3d&cut=1.60) ·
-[Duplex plan](https://arc.maciejpapke.workers.dev/?model=duplex&view=plan&cut=1.40)
+Shareable deep links (same query params locally and on the Worker after relaunch):
+[3D clip](http://localhost:5173/?model=arc&view=3d&cut=1.20) ·
+[Plan](http://localhost:5173/?model=arc&view=plan&cut=1.20) ·
+[FZK-Haus](http://localhost:5173/?model=fzk&view=3d&cut=1.60) ·
+[Duplex plan](http://localhost:5173/?model=duplex&view=plan&cut=1.40)
 
 ## Architecture
 
@@ -84,6 +90,7 @@ backend/arc/
   schema.py     typed parametric schema (Pydantic) — the single source of truth
   engine.py     deterministic generation (box house, openings, …)
   geometry.py   pure geometry rules (lengths, areas, offsets, facts)
+  law.py        Phase F spike: TEK17 rule extraction contract + PASS/FAIL/UNKNOWN check
   step.py       own ISO 10303-21 STEP text reader + writer
   ifc.py        IFC4 adapter: Project -> STEP text -> Project
   main.py       FastAPI shell: schema JSON, facts, IFC export/import
@@ -91,8 +98,11 @@ backend/arc/
 frontend/src/
   App.tsx       model tabs, upload, view switch, clip controls, stats
   IfcViewer.tsx web-ifc meshes -> Three.js scene, clip plane, stencil caps,
-                3D + plan camera
+                3D + plan camera (plain THREE.WebGLRenderer, not R3F)
   section.ts    triangle-plane intersection -> plan section boundary lines
+  PlanView.tsx  legacy Phase A R3F renderer (not mounted)
+  geometry.ts   legacy Phase A schema->plan rules (tested by verify-geometry.ts)
+  types.ts      Phase A TS mirror of schema types (PlanView/verify scripts)
 ```
 
 The layering is **schema → pure engine → adapters (IFC, API) → UI**. IFC is
@@ -131,10 +141,11 @@ python -m venv .venv
 
 `pytest` covers the golden house, the full IFC subset, exact round trips,
 the public sample corpus via Arc's own STEP parser, the FastAPI export/import
-endpoints, and (when `ifcopenshell` is installed) EXPRESS-rule validation plus
-kernel wall volumes proving the voids are subtracted.
+endpoints, the Phase F TEK17 rule-extraction contract with a mock LLM
+(`tests/test_law.py`), and (when `ifcopenshell` is installed) EXPRESS-rule
+validation plus kernel wall volumes proving the voids are subtracted.
 
-Frontend:
+Frontend (Node 24+; `node` runs the `.ts` verify scripts directly):
 
 ```powershell
 cd frontend
@@ -146,14 +157,16 @@ node scripts\verify-section.ts
 ```
 
 Start the backend only if you want the FastAPI endpoints
-(`GET /projects/{id}/ifc`, `POST /ifc/import`, `POST /ifc/export`):
+(`GET /projects/{id}/ifc`, `POST /ifc/import`, `POST /ifc/export`, plus
+`/projects/{id}`, `/projects/{id}/facts`):
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m uvicorn arc.main:app --port 8000
 ```
 
-Deploy (static assets only):
+Deploy (static assets only; currently chambered - the Worker is deleted until
+the employment exit):
 
 ```powershell
 cd frontend
@@ -173,7 +186,15 @@ npm run deploy       # tsc + vite build + cf deploy ./dist -> arc.maciejpapke.wo
   rather than `IfcRoof`.
 - The viewer skips `IfcSite` terrain and `IfcSpace` volumes so buildings stay
   legible in plan; sites are still present in the file.
-- Next step in the roadmap: **TEK17 rules as data — PASS / FAIL / UNKNOWN**.
+- Phase A next step: **chat → MCP tool → schema edit loop** (schema, deterministic
+  engine, IFC round trip and viewer are in place). Phase F rule extraction has
+  a contract spike in `backend/arc/law.py` + `tests/test_law.py` (deterministic
+  PASS/FAIL/UNKNOWN, three mock-LLM extractor strategies); certified TEK17 /
+  ARCE rules are still later.
+- `frontend/src/PlanView.tsx`, `geometry.ts` and `types.ts` are the legacy
+  Phase A schema→plan renderer (not mounted); `verify-geometry.ts` still tests
+  `geometry.ts`. The active viewer renders the IFC file with web-ifc +
+  Three.js (`IfcViewer.tsx`).
 
 ## Sample files
 

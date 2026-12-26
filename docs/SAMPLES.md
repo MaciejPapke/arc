@@ -1,6 +1,6 @@
 # Sample IFC files — sources and attribution
 
-`frontend/public/samples/` is served by the public viewer and read by the
+`frontend/public/samples/` is served by the viewer bundle and read by the
 corpus tests. The four files:
 
 ## `arc-box-house.ifc`
@@ -35,8 +35,10 @@ fails if the committed file drifts from the backend output.
   (<https://www.ifcwiki.org/index.php?title=KIT_IFC_Examples>), via the
   [ThatOpen/engine_web-ifc](https://github.com/ThatOpen/engine_web-ifc) test
   fixtures.
-- **Licence / credit:** KIT IFC Examples — free use with credit to IAI / KIT;
-  CC BY 4.0. Used unmodified.
+- **Licence / credit:** KIT IFC Examples — IAI / KIT state the examples are for
+  **unrestricted use**; for publications cite Institute for Automation and
+  Applied Informatics (IAI) / Karlsruhe Institute of Technology (KIT). Used
+  unmodified.
 - **Schema:** IFC4 · 2.6 MB · 2 storeys, 13 walls, 4 slabs, 5 doors, 11 windows,
   7 spaces, 17 openings.
 

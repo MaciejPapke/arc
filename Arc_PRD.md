@@ -10,18 +10,21 @@ floor-plan precedent, continuously checked against building rules (compliance), 
 with geometry-locked AI renders and walkthroughs. Output is open (IFC → Revit later). Simple to
 the core, no Revit fluff, web zero-install, BYO model/render API keys (harness style).
 
-**State:** Phase A scaffold landed (2026-09-19) — `backend/` (FastAPI + own parametric engine,
-golden test passing) and `frontend/` (Vite + React 19 + R3F orthographic plan). Editor tech and
-backend stack are now decided (§4.4, §7). Standing implementation decisions are baked in (§4,
-§7) — a new session should treat this document as the single source of truth and start at
-**Phase A step 3** (§9).
+**State (2026-12-25):** Phase A scaffold + Step 1 IFC4 round trip shipped; repo is private and
+chambered, Worker deleted until relaunch (see `README.md`). `backend/` = FastAPI + own
+parametric engine (`schema.py`, `geometry.py`, `engine.py`), own STEP writer/reader + IFC4
+adapter (`step.py`, `ifc.py`), and a Phase F rule-extraction spike (`law.py`); `frontend/` =
+Vite + React 19 static viewer (`IfcViewer.tsx` drives a plain Three.js scene; R3F is only
+used by the unmounted legacy `PlanView.tsx`). Editor tech and backend stack are decided
+(§4.4, §7). This document is the single source of truth; start at **Phase A step 3** (§9).
 
-**Step 1 update (2026-12-24):** IFC4 round trip is live at
-<https://arc.maciejpapke.workers.dev> — own STEP writer/reader
-(`backend/arc/step.py`, `backend/arc/ifc.py`), lossless Arc → IFC → Arc round-trip tests,
-browser viewer with web-ifc + clip plane + orthographic plan. See `README.md`
-and `docs/SAMPLES.md`. IFC export is now an adapter derived from the schema; the
-schema stays the source of truth.
+**Step 1 update (2026-12-24/25):** IFC4 round trip shipped (worker offline while chambered:
+<https://arc.maciejpapke.workers.dev>) — own STEP writer/reader (`backend/arc/step.py`,
+`backend/arc/ifc.py`), lossless Arc → IFC → Arc round-trip tests, browser viewer with web-ifc
++ clip plane + orthographic plan, then stencil section caps (commit ff4fd0a). See `README.md`
+and `docs/SAMPLES.md`. IFC export is now an adapter derived from the schema; the schema stays
+the source of truth. Also landed: Phase F rule-extraction contract spike (`backend/arc/law.py`,
+`backend/tests/test_law.py`) with a deterministic mock LLM.
 
 **Immediate next steps (Phase A, in order):**
 1. ~~Pick the 2D editor tech and scaffold a monolith~~ — done: Three.js scene (plan =
@@ -29,9 +32,12 @@ schema stays the source of truth.
 2. ~~Implement the parametric domain schema + geometry rules~~ — done: `arc/schema.py`,
    `arc/geometry.py`, `arc/engine.py` with golden test `tests/test_golden.py` (prompt → model
    facts).
-3. Wire the chat → MCP tool → schema → 2D plan render loop (box house vertical slice), and add
-   openings to the plan render.
-4. Defer: 3D engine decision, IFC export, compliance, renders (phases B-G).
+3. Wire the chat → MCP tool → schema → plan/editor loop (box-house vertical slice):
+   conversational edits + direct manipulation on the same schema (Phase B/C prep).
+4. ~~3D engine decision + IFC export~~ — done in Step 1: Three.js chosen (§4.4), own IFC4
+   subset writer/reader + viewer with clip/plan/caps (`ff4fd0a`). Still deferred: real
+   TEK17/ARCE compliance (Phase F; contract spike exists), renders (Phase G), full profile
+   export. See §9.
 
 ---
 
@@ -83,7 +89,7 @@ not the model.
 | **TestFit** | Site feasibility; now MCP "prompt your plans in plain language" | Site/massing scale, not room-level |
 | **Hypar** | Parametric design-as-platform (Keough of Dynamo) | Dev/platform-first, no chat |
 | **qbiq** | Program-driven AI space planning → Revit/CAD (office fit-out) | CRE fit-out niche |
-| **an established add-in vendor** | Agentic LLM ("an agentic assistant") inside Revit/ArchiCAD | Documentation automation, not generation |
+| **Established Revit/ArchiCAD add-ins** | Agentic assistants inside the authoring tool | Documentation automation, not generation |
 
 **Key finding:** no shipping product combines **conversational LLM input → parametric geometry →
 code-compliant → Revit-ready** in one loop. The gap Arc targets is real but Finch, Maket, and
@@ -128,7 +134,10 @@ TestFit-MCP are the three most likely to close it fastest.
 ### 4.1 Source of truth: own typed parametric schema (simple geometry kernel)
 
 **Decision: build our own simple, fully parametric geometry engine. No external geometry kernel
-(no IfcOpenShell/B-rep/booleans) for now.** IfcOpenShell is relegated to the export path later.
+(no B-rep/booleans) for now.** IFC4 export/import shipped as an adapter on an own STEP
+writer/reader (`backend/arc/step.py`, `backend/arc/ifc.py`); IfcOpenShell is not a runtime
+dependency — only an optional independent validator (`ifc` extra) and reference for later
+full-profile export.
 
 Domain entities (v0):
 - **Storey** = local coordinate system + z.
@@ -186,16 +195,21 @@ shipping mechanism.**
   Konva/Fabric/SVG were rejected: a second drawing surface would create a parallel geometry
   representation that can disagree with the model.
 - **Stack (chosen, "learn it as we go" per ARC-2):** Vite + React 19 + TypeScript +
-  **React Three Fiber v9** (`@react-three/fiber` + `@react-three/drei` + `three`). React 19 is
-  pinned to `~19.2.8` because R3F 9.7 peer-caps react `<19.3`.
+  **Three.js** (`three`). Plain Three.js scene in the active viewer
+  (`IfcViewer.tsx` uses `THREE.WebGLRenderer` directly); R3F v9 (`@react-three/fiber` +
+  `@react-three/drei`) remains in `frontend/package.json` only for the unmounted
+  Phase A `PlanView.tsx`. React is pinned to `~19.2.8` because R3F 9.7 peer-caps react
+  `<19.3`.
 - **Plan annotations** (dimensions, room labels) render via drei `Text`/`Line` or an HTML
   overlay (`Html`/CSS2DRenderer) — not a separate SVG layer.
-- **3D engine — settled: Three.js (via R3F).** Rejected as primary: Babylon.js (smaller AEC
-  ecosystem), Godot (desktop .exe, not zero-install web), pyvista/trimesh (dev-only previews),
-  Blender/bpy (only if in-house photoreal is wanted before external APIs).
-- **Later (Phase F export): That Open Components** (`@thatopen/components`) — BIM-on-Three
-  (dimensions, DXF export, floorplan navigation) drops in without a rewrite since it is
-  Three-based.
+- **3D engine — settled: Three.js.** The active viewer (`IfcViewer.tsx`) drives a plain
+  `THREE.WebGLRenderer` scene; R3F v9 (`@react-three/fiber` + `@react-three/drei`) remains
+  installed only for the unmounted legacy `PlanView.tsx`. Rejected as primary: Babylon.js
+  (smaller AEC ecosystem), Godot (desktop .exe, not zero-install web), pyvista/trimesh
+  (dev-only previews), Blender/bpy (only if in-house photoreal is wanted before external APIs).
+- **Later (interop beyond the IFC subset): That Open Components** (`@thatopen/components`)
+  — BIM-on-Three (dimensions, DXF export, floorplan navigation) drops in without a
+  rewrite since it is Three-based.
 - **Distribution = web, zero-install** (free-trial strategy; architects trial in-browser).
 
 ## 5. Personas
@@ -240,24 +254,32 @@ shipping mechanism.**
 
 ### 6.4 Editor & Presentation
 - **FR-12 2D plan editor (Phase A):** render walls/rooms/openings/dimensions from the schema;
-  click-to-select, move/resize; findings link to elements (later).
-- **FR-13 3D view (later):** extrusion preview of the same schema (engine per §4.4).
+  click-to-select, move/resize; findings link to elements (later). Status (2026-12-25): Step 1
+  ships plan view as an orthographic camera on the IFC scene (clip plane, section caps);
+  schema-direct editing/selection still open.
+- **FR-13 3D view:** extrusion preview of the same schema (engine per §4.4). Step 1 ships the
+  3D IFC viewer (`IfcViewer.tsx`); editable schema-direct 3D remains later.
 - **FR-14 AI renders (later):** geometry-locked style transfer from the model — the model is the
   source of truth; AI owns materials/lighting/context, never geometry.
 - **FR-15 Walkthrough video (later):** camera path derived from the model; cinematic enhancement
   via video-LLM APIs (first/last-frame conditioned) with deterministic fallback (encoded frames).
 
 ### 6.5 Exchange & Delivery
-- **FR-16 Export (later):** IFC (opens natively in Revit) via IfcOpenShell derived from the
-  schema, plus report document, BCF, and the IDS of applied rules. IFC is the exchange format —
-  never the internal source of truth.
+- **FR-16 Export (partial, Step 1):** IFC4 subset export/import shipped via own STEP
+  writer/reader derived from the schema (`arc/ifc.py`); still later: full-profile IFC via
+  IfcOpenShell if needed, report document, BCF, and the IDS of applied rules. IFC is the
+  exchange format — never the internal source of truth.
 - **FR-17 BYO accounts:** users plug their own LLM/render/3D-asset API keys (harness style); Arc
   never eats inference cost at scale.
 
 ## 7. Technical Decisions
 
-- **Geometry kernel:** our own simple parametric engine (§4.1). **No IfcOpenShell dependency
-  now**; IfcOpenShell enters only in the export path (Phase F+, derived IFC).
+- **Geometry kernel:** our own simple parametric engine (§4.1). **No external geometry
+  kernel / no runtime IfcOpenShell dependency**; IFC4 subset writer/reader is own code
+  (`arc/step.py`, `arc/ifc.py`), IfcOpenShell optional (`ifc` extra) for validation only.
+- **Viewer stack (Step 1):** plain Three.js scene inside React (`IfcViewer.tsx`); web-ifc
+  parses and triangulates IFC in the browser. R3F/drei remain only for the legacy
+  `PlanView.tsx`.
 - **LLM contract:** structured output only (Pydantic/JSON-schema, grammar-constrained where
   possible). Tools are narrow MCP functions, e.g.: `create_project`, `set_address`, `add_storey`,
   `place_wall`, `place_opening`, `set_room_area`, `move_element`, `query_scene`, `check_rule`,
@@ -268,8 +290,9 @@ shipping mechanism.**
   measurement and verdict. Free official data sources: dibk.no, SIMBA, BIM Standard PL.
 - **Monolith-first** with pluggable boundaries (§4.3).
 - **Three-valued verdicts are mandatory** across compliance and data resolution.
-- **Editor tech (decided 2026-09-19):** single Three.js scene via React Three Fiber; 2D plan is
-  an orthographic camera, no separate 2D editor (§4.4).
+- **Editor tech (decided 2026-09-19):** single Three.js scene, plan = orthographic camera, no
+  separate 2D editor (§4.4). Implementation note (Step 1): `IfcViewer.tsx` drives plain Three.js
+  directly; R3F/drei are only used by the unmounted legacy `PlanView.tsx`.
 - **Backend stack (decided 2026-09-19):** FastAPI + Pydantic v2 + uvicorn (matches the odysseus
   harness for Phase C reuse).
 
@@ -281,8 +304,9 @@ shipping mechanism.**
 - **False-pass rate on golden compliance traps = 0** (hard gate, ARCE).
 - **UNKNOWN rate bounded:** < 20% of checked rules on real projects; each UNKNOWN resolvable to a
   specific missing input.
-- **Export fidelity (when export ships):** generated IFC opens in Revit without manual repair on
-  100% of golden models.
+- **Export fidelity (IFC4 subset ships in Step 1; full export later):** Arc → IFC → Arc round
+  trips are exact on the subset; generated IFC opens in Revit without manual repair on 100% of
+  golden models (golden Revit test + full-profile export later).
 - **Renders (when they ship):** still + walkthrough per project under cost targets
   (< ~$1 / still, < ~$4 / 10 s walkthrough via third-party APIs), geometry-locked.
 
@@ -290,7 +314,10 @@ shipping mechanism.**
 
 - **Phase A — Vertical slice (single Three.js scene, own geometry):** chat → parametric box house
   (walls, slab, roof, doors, windows) → plan editor (orthographic camera) → schema round trip.
-  Golden test: prompt → expected model facts. No IFC, no compliance. Target: days.
+  Golden test: prompt → expected model facts. Status (2026-12-25): engine + golden test, IFC4
+  round trip, browser viewer (3D + plan + clip + stencil caps) done; chat → MCP tool → schema
+  edit loop still open. IFC export shipped early in Step 1; compliance still Phase F. Target:
+  days.
 - **Phase B — Domain schema + edit loop:** conversational + direct-manipulation editing of the
   schema; structured output + validation + retry; richer entities (rooms, adjacencies).
 - **Phase C — Conversation engine:** MCP tool layer, multi-step planning, critique loop,
@@ -300,7 +327,10 @@ shipping mechanism.**
 - **Phase E — Plan-corpus & precedents:** curated floor-plan resolutions integrated into
   generation (FR-04/FR-05).
 - **Phase F — Compliance (ARCE) + export:** model facts → PASS/FAIL/UNKNOWN with evidence;
-  findings linked in the editor; report/BCF/IDS export; IFC export path (IfcOpenShell).
+  findings linked in the editor; report/BCF/IDS export; IFC export path. Status (2026-12-25):
+  contract spike landed early in `backend/arc/law.py` + `tests/test_law.py` (three mock-LLM
+  extractor strategies funnel into one `Rule`; deterministic `check()`; IFC4 subset export
+  ships from Step 1); real TEK17/ARCE rules and report/BCF/IDS remain later.
 - **Phase G — Render pipeline:** geometry-locked stills (FR-14) + walkthrough video (FR-15),
   deterministic fallback first.
 - **Phase H — Packaging & GTM:** BYO accounts, free scan → per-check → seat SaaS, 3 design-partner
@@ -310,9 +340,10 @@ shipping mechanism.**
 
 - **Freeform LLM geometry generation** → not a shipping mechanism; research artifact only.
 - **External geometry kernel (IfcOpenShell as authority)** → our own parametric engine owns
-  geometry; IfcOpenShell is export-only later.
-- **3D-first viewer** → 2D plan editor is the Phase A surface; 3D comes when massing/sections
-  matter.
+  geometry; IFC4 subset export/import is own STEP code (`arc/step.py`, `arc/ifc.py`);
+  IfcOpenShell is optional validation only (`ifc` extra).
+- **Separate 2D editor / 3D-first viewer** → one Three.js scene; plan and 3D are two cameras
+  on the same geometry (§4.4). Shipped in Step 1 (`IfcViewer.tsx`).
 - **Full BIM/construction-documentation parity** → Revit remains the documentation endpoint (via
   IFC); Arc owns the front of the pipeline.
 - **Text-to-3D for building geometry** → visual concept only; usable for props/furniture
@@ -324,12 +355,12 @@ shipping mechanism.**
 
 | Piece | Source | Role |
 |---|---|---|
-| **ARCE** (existing repo `TEK17-tester/`) | own | Compliance engine: LLM-extracts rules, deterministic engine measures, PASS/FAIL/UNKNOWN, golden datasets, fact contract (FactBus), IFC viewer wiring |
-| **odysseus** (existing repo `odysseus/`) | own | Agent harness: agent loop, MCP client, multi-LLM, BYO keys — the base of Arc's harness |
-| IfcOpenShell | open (LGPL) | Export path only (later): derive valid IFC from the schema |
-| web-ifc / That Open engine | open (MPL-2.0) | Optional in-browser IFC viewing (later) |
-| Three.js / Babylon.js / R3F / Godot | open | 3D engine (decision open, §4.4) |
-| Konva / Fabric / plain Canvas-SVG | open | 2D plan editor primitives (Phase A) |
+| **ARCE** (existing repo `TEK17-tester/`) | own | Compliance engine (Phase F later): LLM-extracts rules, deterministic engine measures, PASS/FAIL/UNKNOWN, golden datasets, fact contract (FactBus), IFC viewer wiring. Arc's side contract spike is `backend/arc/law.py` (mock LLM) |
+| **odysseus** (existing repo `odysseus/`) | own | Agent harness (Phase C later): agent loop, MCP client, multi-LLM, BYO keys — the base of Arc's harness |
+| IfcOpenShell | open (LGPL) | Optional validation only (`ifc` extra) + reference for later full-profile export; Arc writes the IFC4 subset itself (`arc/step.py`, `arc/ifc.py`) |
+| web-ifc / That Open engine | open (MPL-2.0) | Used in Step 1: active in-browser IFC parsing/triangulation |
+| Three.js / Babylon.js / R3F / Godot | open | Three.js chosen and shipped (plain scene in `IfcViewer.tsx`; R3F/drei only for legacy `PlanView.tsx`) |
+| Konva / Fabric / plain Canvas-SVG | open | Rejected for the 2D plan editor (§4.4) — plan is an orthographic camera on the same scene |
 | Manifold-WASM | open (Apache-2.0) | Optional in-browser booleans/preview (later) |
 | Luma (uni-1, Ray) / Kling / Veo | API, BYO | Geometry-locked stills + walkthrough video (~$0.04/img; ~$0.30–3.60/5–10 s video) |
 | ComfyUI + Flux/ControlNet | open / self-host | Cheapest AI restyle + upscale (~$0.01–0.03/img on cloud GPU, or local) |
@@ -344,10 +375,12 @@ shipping mechanism.**
   generation is not viable; constrained-parameter + solver + validation loop is the converged
   SOTA pattern.
 - **Valid IFC from an LLM already works in research** — always through tool-use on IfcOpenShell
-  (MCP4IFC, LlamaCAD), never raw geometry. We deliberately skip this for v0 (own engine) but the
-  export path can follow the same pattern later.
-- **Proven stack reference (for later export):** IfcOpenShell `api` layer + Three.js/web-ifc +
-  MCP tools; vertical slice prompt→house→viewer→Revit-IFC is days of work, $0 licensing.
+  (MCP4IFC, LlamaCAD), never raw geometry. We deliberately skip this for v0 (own engine); Step 1's
+  export is deterministic schema→IFC through own STEP code, with IfcOpenShell kept as optional
+  validation only.
+- **Proven stack reference (research):** IfcOpenShell `api` layer + Three.js/web-ifc +
+  MCP tools; vertical slice prompt→house→viewer→Revit-IFC is days of work, $0 licensing. Arc's
+  Step 1 followed the Three.js/web-ifc part with an own schema→IFC writer instead of IfcOpenShell.
 - **Renders/video reality:** no text-to-video consumes a 3D mesh directly. Correct pattern:
   render our own frames (deterministic) → AI restyle depth-locked → optional video-LLM
   enhancement with first/last-frame conditioning. Deterministic fallback (ffmpeg) is always
