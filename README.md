@@ -2,11 +2,7 @@
 
 **Browser-based parametric architecture studio** — the LLM talks, deterministic code owns every coordinate, IFC4 gets the model out, and one Three.js scene cuts it back into a floor plan.
 
-> **Status (2026-12-26): in the chamber until the employment exit.** Repo is private and
-> the Worker is deleted (`arc.maciejpapke.workers.dev` returns 404); nothing here is
-> public. Re-launch steps: make the repo public and run `npm run deploy` in `frontend/`.
-
-[Round-trip tests](backend/tests/test_ifc.py) · [Sample attributions](docs/SAMPLES.md)
+[**Live demo**](https://arc.maciejpapke.workers.dev) · [Round-trip tests](backend/tests/test_ifc.py) · [Sample attributions](docs/SAMPLES.md)
 
 ![Arc box house — plan section at z = 1.20 m](docs/assets/plan.png)
 
@@ -165,8 +161,7 @@ cd backend
 .\.venv\Scripts\python.exe -m uvicorn arc.main:app --port 8000
 ```
 
-Deploy (static assets only; currently chambered - the Worker is deleted until
-the employment exit):
+Deploy (static assets only):
 
 ```powershell
 cd frontend
